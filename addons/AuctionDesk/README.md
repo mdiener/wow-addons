@@ -89,8 +89,14 @@ shows what to buy there: names you can select and copy, how many you've bought o
 how many, the price cap, and a Find button that opens it in Buy with the cap and the
 quantity still to buy. "Text view" shows the names as one copyable text block.
 
-**Tooltips.** Usual price, lowest at the last snapshot, average sale price, how fast
-it sells, what you paid, postage, and your break-even at the house you're at.
+**Tooltips.** Usual price, lowest price, average sale price, how fast it sells, what
+you paid, postage, and your break-even at the house you're at. The lowest price is
+**live** ("Lowest now", with how long ago it was checked) once you've searched the
+item at this auction house in any tab; until then it's the one from the last snapshot.
+
+**Live beats snapshot everywhere.** Every search (My Auctions' price check, Post,
+Buy) is remembered per item for the auction house you're at, and every tab and
+tooltip uses it instead of `Data.lua`'s `min`, unless a newer snapshot has arrived since.
 
 **What it records** (account-wide SavedVariables, see below): every buyout you make
 (through AuctionDesk or the default UI), every mail you send with attachments (for
@@ -274,7 +280,7 @@ field empty (`""` between the commas) when it's unknown; never write `nil` or `N
 | 7 | `book` | number, 1 decimal | days of stock at the usual price | units listed now at or under `usual` ÷ (`spd` × 0.5); the 0.5 is a haircut so it doesn't overstate how fast things sell | no `usual` or nothing sold |
 
 What AuctionDesk uses them for: `usual` (tooltips, Buy's default price cap, Post's
-fallback price, the bag list's worth); `min` (the price before a live search, and in tooltips);
+fallback price, the bag list's worth); `min` (the lowest price until you've searched the item live);
 `qty` (tooltips); `spd` (Sold/day, tooltips); `avg` (tooltips, Post's fallback when
 there's no `usual`); `book` (tooltips). `listings` is carried but not shown yet.
 Live searches always win over the file once the AH answers.

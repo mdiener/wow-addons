@@ -33,23 +33,6 @@ function ns.QualityColor(itemID)
 	return c and c.hex or "|cffffffff"
 end
 
--- Lowest price per unit among other people's auctions in a result list, and
--- the next distinct price above it.
-function ns.Floor(results)
-	local floor, nextUp, count = nil, nil, 0
-	for _, r in ipairs(results or {}) do
-		if (r.qty or 0) > (r.ownQty or 0) then
-			count = count + (r.qty - (r.ownQty or 0))
-			if not floor then
-				floor = r.unit
-			elseif r.unit > floor and not nextUp then
-				nextUp = r.unit
-			end
-		end
-	end
-	return floor, nextUp, count
-end
-
 -- ------------------------------------------------------------ state
 local list, cancelBtn, scanBtn, summary
 local auctions = {}          -- rows shown
@@ -57,13 +40,9 @@ local floors = {}            -- itemKey string -> { floor, at }
 local ticked = {}            -- auctionID -> true/false (your choice survives refreshes)
 local waitingCancel          -- auctionID being canceled
 
-local function keyString(key, commodity)
-	if commodity then return "c" .. key.itemID end
-	return ("i%d:%d:%d"):format(key.itemID, key.itemLevel or 0, key.itemSuffix or 0)
-end
-
 local function statusOf(a)
-	local f = floors[a.ks]
+	-- this tab's own check, else a live search from Post or Buy, else the snapshot
+	local f = floors[a.ks] or ns.LiveByKey(a.ks)
 	if not f then
 		local p = ns.Price(a.itemID)
 		if p and p.min then
@@ -166,7 +145,7 @@ local function readOwned()
 			auctions[#auctions + 1] = {
 				auctionID = o.auctionID, key = key, itemID = key.itemID, link = o.itemLink,
 				name = ns.ItemName(key, o.itemLink), qty = qty, unit = unit,
-				commodity = commodity, ks = keyString(key, commodity),
+				commodity = commodity, ks = ns.KeyString(key, commodity),
 				sold = o.status == sold, timeLeft = o.timeLeftSeconds,
 			}
 		end
@@ -219,7 +198,7 @@ local function rowTooltip(row, frame)
 	if not a.sold then
 		GameTooltip:AddDoubleLine("Cancel costs", Money(AH.GetCancelCost(a.auctionID) or 0), 1, 1, 1, 1, 1, 1)
 	end
-	local f = floors[a.ks]
+	local f = floors[a.ks] or ns.LiveByKey(a.ks)
 	if a.kind == "tied" then
 		GameTooltip:AddLine("Someone else is at your price, and AuctionDesk didn't see when you posted, so it can't tell whose listing is newer. The newest listing at a price sells first.", 1, 0.82, 0, true)
 	elseif a.kind == "newer" then
