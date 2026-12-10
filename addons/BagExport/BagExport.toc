@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: BagExport
+## Notes: Saves every character's bags, bank, gold and own auctions to SavedVariables for outside price tools. /bagexport
+## Version: 1.0.0
+## Author: Michael
+## SavedVariables: BagExportDB
+
+BagExport.lua

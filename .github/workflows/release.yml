@@ -1,0 +1,28 @@
+name: release
+
+# After a merge into main: every addon whose TOC version has no release yet gets
+# a zip built and published as GitHub release <Addon>-v<version>.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1
+      - run: python3 scripts/addons.py check
+      - name: Publish new versions
+        run: python3 scripts/addons.py publish
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,246 @@
+# AuctionDesk
+
+An auction house helper for **WoW Forever** (interface 16001, the retail-style
+`C_AuctionHouse` API). It shows your own price data in the game, lists your
+auctions with a cancel-next button, helps you post at the right price, buys several
+of an item at a time, and opens a per-house shopping list.
+
+Every buy, cancel and post is **one click → one action**: nothing runs from timers or
+loops, searches go one at a time and wait whenever the game says to slow down, and
+there are no full-AH scans. Addons can't reach the network, so market data comes in
+through two Lua files that your own tool writes (see "Files your tool writes").
+
+## Install
+
+1. Copy the `AuctionDesk` folder into `World of Warcraft\_forever_\Interface\AddOns\`.
+2. Replace `Data.lua` (and, if you use it, `ShoppingList.lua`) with files from your
+   own collector. The shipped ones are tiny examples.
+3. Log in, or `/reload`. The game reads `Data.lua` and `ShoppingList.lua` **only at
+   login or `/reload`**; rewrite them as often as you like, then reload.
+
+## In game
+
+The panel opens next to the auction house (and closes with it). There's also a
+minimap button: left-click opens the panel; right-click opens a menu with every page,
+setting and "Price data info".
+
+| Command | What it does |
+|---|---|
+| `/ad` or `/auctiondesk` | open or close the panel |
+| `/ad auctions` · `/ad post` · `/ad buy` | open that page |
+| `/ad shop` | open or close the shopping list |
+| `/ad data` | which house you're at, and how old the price data is per house |
+| `/ad tooltip` | prices in item tooltips on/off |
+| `/ad spread` | the other house's usual price in tooltips on/off |
+| `/ad auto` | open with the auction house on/off |
+| `/ad dock` | dock the panel beside the auction house again (shift-drag undocks it) |
+| `/ad shopauto` | open the shopping list with the auction house on/off |
+| `/ad minimap` | show or hide the minimap button |
+
+**My Auctions.** Each of your auctions against everyone else's live lowest price.
+"Check prices" searches once per item. A row is **undercut** when someone is cheaper,
+or when someone posted at your price *after* you (at the same price the newest listing
+sells first). It's **newest** when you're tied at the lowest price and yours is the
+latest listing. **tied** means AuctionDesk didn't see you post, so it can't tell who's newer.
+Undercut rows are ticked; "Cancel next" cancels one ticked auction per click.
+
+**Post.** Your bags, sorted by worth. Pick an item: it searches the live price and
+suggests one by this rule: match the lowest price (never undercut); if the lowest is
+under your break-even, match the cheapest listing that pays; else the usual price;
+else hold. The quantity starts at the most you can post. "Check price" searches again
+and resets the suggestion. One click posts; if the game asks to confirm, click again.
+
+**Buy.** Search, pick an item, set a price cap (starts at the usual price).
+Stackables: "Get price for N", then "Buy N for X" (two clicks, the game's quote in
+between). Gear: "Buy next for X" buys the cheapest auction under the cap, one per click.
+
+**Shopping list.** When you open an AH that has a list in `ShoppingList.lua`, a window
+shows what to buy there: names you can select and copy, how many you've bought of
+how many, the price cap, and a Find button that opens it in Buy with the cap and the
+quantity still to buy. "Text view" shows the names as one copyable text block.
+
+**Tooltips.** Usual price, lowest at the last snapshot, average sale price, how fast
+it sells, what you paid, postage, and your break-even at the house you're at.
+
+**What it records** (account-wide SavedVariables, see below): every buyout you make
+(through AuctionDesk or the default UI), every mail you send with attachments (for
+postage), and how many other auctions were at your price when you posted.
+
+## Break-even
+
+Per unit, at the house you're selling at:
+
+```
+cost       = (sum paid for the units + postage on mail between your own characters)
+             / units bought                       -- last 30 days, all houses pooled
+break-even = max(cost, vendor sell price) / (1 - cut)
+```
+
+- **cut**: 5% at the Horde and Alliance houses, 15% at the neutral house (Blackwater:
+  Booty Bay, Gadgetzan, Everlook). `Data.lua` may give it per house (`cut`).
+- **postage**: 30c per filled attachment slot (the game's `GetSendMailPrice()` divided
+  by the attachments), so a 20-stack adds 1.5c per unit. It counts only when the
+  recipient is one of your characters (any character that has run AuctionDesk).
+- **deposit**: not included. You get it back when the item sells and lose it only
+  when the auction expires; the Post page shows it separately.
+- **vendor price**: if a vendor pays more than your cost, the vendor price is the floor.
+
+Example: 10 bought at 117 for 15c each, mailed in one stack (30c), sold at 111:
+(150 + 30) / 10 / 0.95 = **19c**.
+
+## Auction houses
+
+| House | ID | Cut |
+|---|---|---|
+| Horde | 114 | 5% |
+| Alliance | 111 | 5% |
+| Neutral (Blackwater) | 117 | 15% |
+
+These are the IDs of the Blizzard Game Data API for WoW Forever (Normal ruleset).
+Your faction's house comes from your character's faction. The neutral house is
+detected by town (Booty Bay, Gadgetzan, Everlook, by name on English clients), with
+the zones' map IDs as a fallback for other client languages. That fallback hasn't been
+tested yet: on a non-English client, open a neutral AH and run `/ad data`; its first
+line names the house AuctionDesk thinks you're at.
+
+**If your IDs differ**, set them in `Data.lua` (no code change needed):
+`houses = { [<id>] = { faction = "Horde" | "Alliance" | "Neutral", ... } }`.
+Otherwise the defaults live in `ns.HOUSES` at the top of `Core.lua`.
+
+## Files your tool writes
+
+Both are plain Lua files in the addon folder. Write them **atomically**: write to a
+temp file in the same folder, then rename it over the old one, so the game never reads a
+half-written file. Use UTF-8, and escape `\` and `"` in strings.
+
+### Data.lua: `AuctionDeskData` (version 1)
+
+```lua
+AuctionDeskData = {
+  version = 1,
+  generated = 1796938290,            -- unix seconds when the file was written
+  houses = {
+    [114] = {
+      name = "Horde",                -- shown in the panel and tooltips
+      faction = "Horde",             -- optional: "Horde" | "Alliance" | "Neutral" (sets the house ID)
+      snapshot = 1796938196,         -- unix seconds of the newest AH snapshot behind this data
+      cut = 0.05,                    -- the AH cut as a fraction (optional; default 0.05, neutral 0.15)
+      items = {
+        -- [itemID] = "usual,min,qty,listings,spd,avg,book"
+        [2589] = "27,20,18078,492,533.5,27,0.2",
+        [2073] = "11000,9000,3,3,0.8,10500,2.5",
+        [12037] = ",,0,0,,,",        -- known item, nothing known yet: every field may be empty
+      },
+    },
+    [117] = { name = "Blackwater", faction = "Neutral", snapshot = 1796938196, cut = 0.15, items = {} },
+  },
+}
+```
+
+Items are keyed by **item ID only** (gear suffix variants merged). Each value is
+one string of seven comma-separated fields. **Prices are copper per unit.** Write a
+field empty (`""` between the commas) when it's unknown; never write `nil` or `NaN`.
+
+| # | Field | Type | Meaning | How we compute it | Empty when |
+|---|---|---|---|---|---|
+| 1 | `usual` | integer copper | the normal asking price | median, over the last 7 days, of each hourly snapshot's **10th-percentile listed unit price** (p10: 10% of the listed units are cheaper) | never seen listed in the window |
+| 2 | `min` | integer copper | cheapest listing right now | lowest unit price in the newest snapshot | not listed in the newest snapshot |
+| 3 | `qty` | integer | units listed now | sum of quantities in the newest snapshot | never empty; `0` |
+| 4 | `listings` | integer | auctions listed now | auction count in the newest snapshot | never empty; `0` |
+| 5 | `spd` | number, 1 decimal | units sold per day | units that disappeared between snapshots and were probably bought (cancellations filtered out), over the 7-day window, ÷ hours covered × 24 | no snapshot coverage |
+| 6 | `avg` | integer copper | average price buyers paid | sold value ÷ sold units over the window | nothing sold |
+| 7 | `book` | number, 1 decimal | days of stock at the usual price | units listed now at or under `usual` ÷ (`spd` × 0.5); the 0.5 is a haircut so it doesn't overstate how fast things sell | no `usual` or nothing sold |
+
+What AuctionDesk uses them for: `usual` (tooltips, Buy's default price cap, Post's
+fallback price, the bag list's worth); `min` (the price before a live search, and in tooltips);
+`qty` (tooltips); `spd` (Sold/day, tooltips); `avg` (tooltips, Post's fallback when
+there's no `usual`); `book` (tooltips). `listings` is carried but not shown yet.
+Live searches always win over the file once the AH answers.
+
+Keep it to items that matter if size is a concern: three houses × ~7,600 items is
+about 1.1 MB and loads in well under a second.
+
+### ShoppingList.lua: `AuctionDeskShopping` (version 1)
+
+```lua
+AuctionDeskShopping = {
+  version = 1,
+  generated = 1796921002,            -- unix seconds; a NEW value resets the "bought" counts
+  houses = {
+    [117] = {
+      note = "Round for 111: mail everything to your seller.",   -- optional, shown at the top
+      items = {
+        { itemID = 2589, name = "Linen Cloth", qty = 200, maxPrice = 25, note = "post 111 at 40c" },
+        { itemID = 2073, name = "Dwarven Hatchet", qty = 1, maxPrice = 9500 },
+        { itemID = 12037, name = "Mystery Meat" },               -- qty and maxPrice optional
+      },
+    },
+  },
+}
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `version` | yes | `1` |
+| `generated` | yes | unix seconds. AuctionDesk counts purchases toward `qty` until this changes; a new value starts a fresh count |
+| `houses[id]` | | one list per house ID; a house with no list (or no items) opens no window |
+| `houses[id].note` | no | text shown under the title |
+| `items[i].itemID` | yes | item ID (Find matches on it) |
+| `items[i].name` | yes | the exact name as the AH search should get it (copyable) |
+| `items[i].qty` | no | how many to buy; the row shows "bought/qty" and greys out when done |
+| `items[i].maxPrice` | no | highest price to pay, **copper per unit**; becomes Find's price cap |
+| `items[i].note` | no | shown in the row's tooltip |
+
+Rows appear in file order (bought-out rows grey out); the text view lists still-to-buy names first.
+
+## Files the addon writes
+
+`WTF\Account\<ACCOUNT>\SavedVariables\AuctionDesk.lua` holds the global
+`AuctionDeskDB`. It is account-wide and written at logout or `/reload`. Fields:
+
+```lua
+AuctionDeskDB = {
+  purchases = {
+    version = 2,
+    lots = {   -- one per buyout (AuctionDesk or the default UI)
+      { item = 2589, qty = 35, total = 735, unit = 21,     -- total copper for qty; unit = total / qty
+        house = 117,            -- AH it was bought at; nil if unknown
+        char = "First Last",    -- buyer; Forever names have a first and a last name
+        realm = nil,            -- nil when the game reports no realm name
+        time = 1796938290 },    -- unix seconds
+    },
+    mail = {   -- one per attachment of every mail sent (to anyone)
+      { item = 2589, qty = 35, postage = 30,               -- copper charged for this attachment
+        from = "First Last", to = "Name as typed", realm = nil, time = 1796938300 },
+    },
+  },
+  chars = { ["First Last"] = true },   -- characters that ran AuctionDesk ("First Last-Realm" if the game has a realm)
+  posts = {  -- what you posted, for "newest at this price"
+    ["2589:27"] = { at = 1796938400, others = 50 },  -- "itemID:unit copper": other units at that price when you posted
+  },
+  shopping = { generated = 1796921002,               -- the shopping list this progress belongs to
+               bought = { [117] = { [2589] = 35 } } },  -- units bought per house and item
+  settings = { tooltip, spread, autoOpen, dock, shopping, shopText, duration, tab },  -- booleans; duration 1..3; tab name
+  pos = { point, rel, x, y }, shopPos = { point, rel, x, y },   -- window positions when undocked
+  minimap = { hide = false, minimapPos = 220 },                 -- LibDBIcon
+}
+```
+
+- **Cost per unit** for an item = (Σ `lots.total` + Σ `mail.postage` where `to` is
+  one of `chars`) ÷ Σ `lots.qty`, over the last 30 days. A mail's `to` matches a
+  character when the first names match, and the last name/realm too where both have
+  one, case-insensitively.
+- One buyout from a grouped row (several identical auctions shown as one) is `qty = 1`.
+- Records are kept 90 days. `posts` entries are kept 3 days.
+- `purchases.version` goes up when this layout changes.
+
+## Rules it keeps
+
+- One protected call (`PlaceBid`, `CancelAuction`, `StartCommoditiesPurchase`,
+  `ConfirmCommoditiesPurchase`, `PostItem`, `PostCommodity`, `ConfirmPost*`) per click.
+- No `ReplicateItems`, no scans of the whole AH; searches go one at a time and wait for
+  `IsThrottledMessageSystemReady`.
+- Hooks on purchases, posts and mail only watch; they never call anything.
+- Free and readable: no obfuscation, no ads.
+
+Libraries: LibStub, CallbackHandler-1.0, LibDataBroker-1.1, LibDBIcon-1.0 (unchanged, in `Libs\`).
