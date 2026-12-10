@@ -55,7 +55,15 @@ local function statusOf(a)
 	if not f.floor then return "|cff20ff20only one|r", nil, "ok" end
 	if a.unit < f.floor then return "|cff20ff20lowest|r", f.floor, "ok" end
 	if a.unit > f.floor then return "|cffff4040undercut|r", f.floor, "under" end
-	-- tied at the lowest price: the newest listing sells first
+	-- tied at the lowest price: the newest listing sells first. Listings with a
+	-- higher auction ID than yours are newer, so they sell before yours.
+	local ahead, _, mixed = ns.NewerAt(f.results, a.unit, a.auctionID)
+	if ahead > 0 then
+		return ("|cffff4040behind %d|r"):format(ahead), f.floor, "newer", ahead
+	end
+	if not mixed then return "|cff20ff20newest|r", f.floor, "ok" end
+	-- your units share a row with other sellers' (one row per price): fall back
+	-- to how many others were at your price when you posted
 	local rec = ns.PostRecord(a.itemID, a.unit)
 	if not (rec and rec.others) then return "|cffffd100tied|r", f.floor, "tied" end
 	if ns.OthersAt(f.results, a.unit) > rec.others then
@@ -68,14 +76,14 @@ local function rebuild()
 	if not list then return end
 	local rows, cost, n = {}, 0, 0
 	for _, a in ipairs(auctions) do
-		local status, floor, kind = statusOf(a)
+		local status, floor, kind, ahead = statusOf(a)
 		if a.sold then
 			status, kind = "|cff20ff20sold|r", "sold"
 		end
 		local checked = ticked[a.auctionID]
 		if checked == nil then checked = kind == "under" or kind == "newer" end
 		a.checked = checked and not a.sold
-		a.kind = kind
+		a.kind, a.ahead = kind, ahead
 		local cancelling = a.auctionID == waitingCancel
 		if cancelling then status = "|cff999999cancelling|r" end
 		rows[#rows + 1] = {
@@ -226,7 +234,10 @@ local function rowTooltip(row, frame)
 	end
 	local f = floors[a.ks] or ns.LiveByKey(a.ks)
 	if a.kind == "tied" then
-		GameTooltip:AddLine("Someone else is at your price, and AuctionDesk didn't see when you posted, so it can't tell whose listing is newer. The newest listing at a price sells first.", 1, 0.82, 0, true)
+		GameTooltip:AddLine("Someone else is at your price in the same row as yours, and AuctionDesk didn't see when you posted, so it can't tell whose listing is newer. The newest listing at a price sells first.", 1, 0.82, 0, true)
+	elseif a.kind == "newer" and a.ahead then
+		GameTooltip:AddLine(("%d %s at your price %s listed after yours, so %s first. Cancel and repost at the same price to be the newest again."):format(
+			a.ahead, a.ahead == 1 and "unit" or "units", a.ahead == 1 and "was" or "were", a.ahead == 1 and "it sells" or "they sell"), 1, 0.3, 0.3, true)
 	elseif a.kind == "newer" then
 		GameTooltip:AddLine("Someone posted at your price after you, so their listing sells first. Cancel and repost at the same price to be the newest again.", 1, 0.3, 0.3, true)
 	elseif a.kind == "ok" and f and f.floor and a.unit == f.floor then
