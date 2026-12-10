@@ -27,7 +27,8 @@ release.
 3. Merge. The `release` workflow builds `<Addon>-<version>.zip` for every version
    that has no release yet and publishes it as release `<Addon>-v<version>`.
 
-Locally:
+Locally (first copy `.env.example` to `.env` and set your game's AddOns folder,
+and `LUAC` if `luac5.1` isn't on your PATH):
 
 ```
 python scripts/addons.py check --base origin/main   # what the PR check runs

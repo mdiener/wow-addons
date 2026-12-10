@@ -13,13 +13,14 @@ import argparse
 import hashlib
 import os
 import re
-import shutil
 import subprocess
 import sys
 import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+import config  # loads .env (LUAC)
+
+ROOT = config.ROOT
 ADDONS = ROOT / "addons"
 DIST = ROOT / "dist"
 # files that replace or join an addon's own files inside its release zip
@@ -90,22 +91,15 @@ def private_words(text: str) -> set[str]:
     return hits
 
 
-def luac() -> str | None:
-    for c in ("luac5.1", r"D:\bin\luabinaries\luac5.1.exe"):
-        if shutil.which(c) or Path(c).is_file():
-            return shutil.which(c) or c
-    return None
-
-
 # ---------------------------------------------------------------- check
 
 def cmd_check(args) -> int:
     problems = []
 
     # 1. Lua syntax
-    compiler = luac()
+    compiler = config.luac()
     if not compiler:
-        problems.append("luac5.1 not found (install Lua 5.1)")
+        problems.append("luac5.1 not found: put it on PATH or set LUAC in .env (see .env.example)")
     else:
         for f in sorted(ADDONS.rglob("*.lua")):
             r = subprocess.run([compiler, "-p", str(f)], capture_output=True, text=True)

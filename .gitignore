@@ -3,3 +3,6 @@ addons/AuctionDesk/Data.lua
 addons/AuctionDesk/ShoppingList.lua
 __pycache__/
 dist/
+
+# Machine-specific paths (see .env.example)
+.env
