@@ -72,7 +72,9 @@ setting and "Price data info".
 or when someone posted at your price *after* you (at the same price the newest listing
 sells first). It's **newest** when you're tied at the lowest price and yours is the
 latest listing. **tied** means AuctionDesk didn't see you post, so it can't tell who's newer.
-Undercut rows are ticked; "Cancel next" cancels one ticked auction per click.
+Undercut rows are ticked; "Cancel next" cancels one ticked auction per click. The row
+reads "cancelling" until the game confirms, then just that row goes; the rest of the
+list stays where it is.
 
 **Post.** Your bags, sorted by worth. Pick an item: it searches the live price and
 suggests one by this rule: match the lowest price (never undercut); if the lowest is
