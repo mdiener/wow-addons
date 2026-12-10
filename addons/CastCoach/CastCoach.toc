@@ -1,0 +1,22 @@
+## Interface: 16001
+## Title: CastCoach
+## Notes: Damage, healing, survival, cooldown, leveling and rotation coach for every class. Reads the built-in damage meter after each fight.
+## Version: 0.9.0
+## Author: Michael
+## SavedVariablesPerCharacter: CastCoachDB
+## IconTexture: Interface\Icons\INV_Misc_Book_09
+## AddonCompartmentFunc: CastCoach_OnAddonCompartmentClick
+
+Core.lua
+UI.lua
+Survival.lua
+Cooldowns.lua
+Leveling.lua
+Runs.lua
+Mana.lua
+Forms.lua
+Specs.lua
+Classes\Priest.lua
+Classes\Rogue.lua
+Rotation.lua
+Probe.lua

@@ -1,0 +1,24 @@
+## Interface: 16001
+## Title: AuctionDesk
+## Notes: Auction house helper: prices from your tracker on tooltips, your auctions with a cancel-next button, posting help and buying several at once. Every buy, cancel and post is one click. /ad
+## Version: 1.0.0
+## Author: Michael
+## SavedVariables: AuctionDeskDB
+## IconTexture: Interface\Icons\INV_Misc_Coin_02
+## AddonCompartmentFunc: AuctionDesk_OnAddonCompartmentClick
+
+Libs\LibStub.lua
+Libs\CallbackHandler-1.0.lua
+Libs\LibDataBroker-1.1.lua
+Libs\LibDBIcon-1.0.lua
+
+Data.lua
+ShoppingList.lua
+Core.lua
+Tooltip.lua
+UI.lua
+Auctions.lua
+Post.lua
+Buy.lua
+Shopping.lua
+Minimap.lua
