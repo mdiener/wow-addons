@@ -68,11 +68,21 @@ setting and "Price data info".
 | `/ad minimap` | show or hide the minimap button |
 
 **My Auctions.** Each of your auctions against everyone else's live lowest price.
-"Check prices" searches once per item. A row is **undercut** when someone is cheaper,
-or when someone posted at your price *after* you (at the same price the newest listing
-sells first). It's **newest** when you're tied at the lowest price and yours is the
-latest listing. **tied** means AuctionDesk didn't see you post, so it can't tell who's newer.
-Undercut rows are ticked; "Cancel next" cancels one ticked auction per click. The row
+"Check prices" searches once per item. Statuses:
+
+- **lowest**: you're the cheapest.
+- **undercut**: someone is cheaper.
+- **behind N**: you're at the lowest price, but N units at that price were listed
+  *after* yours. At the same price the newest listing sells first, so they sell before
+  you. AuctionDesk tells newer from older by auction ID: the server numbers auctions in
+  the order they're posted.
+- **newest**: you're at the lowest price and nobody listed there after you.
+- **tied**: your units share a search row with other sellers' at the same price (the
+  game can merge stackables per price), so the order inside it can't be read, and
+  AuctionDesk didn't see you post either. If it did see you post, it compares how many
+  others were at your price then and now instead.
+
+Undercut and "behind" rows are ticked; "Cancel next" cancels one ticked auction per click. The row
 reads "cancelling" until the game confirms, then just that row goes; the rest of the
 list stays where it is.
 
