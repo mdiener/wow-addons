@@ -10,13 +10,43 @@ loops, searches go one at a time and wait whenever the game says to slow down, a
 there are no full-AH scans. Addons can't reach the network, so market data comes in
 through two Lua files that your own tool writes (see "Files your tool writes").
 
+## What you need
+
+AuctionDesk does **not** collect market history itself, and it can't download any:
+WoW addons have no network access. Its market numbers (usual price, sales per day,
+average sale price) come from `Data.lua`, a file that a program **outside the game**
+writes into the addon folder. The zip ships an empty example.
+
+So to get everything out of it you need a small collector of your own that:
+
+1. downloads the auction house snapshots from Blizzard's Game Data API about once
+   an hour (free; see "Getting market data" below),
+2. keeps a few days of history and works out the numbers per item, and
+3. writes them to `AddOns\AuctionDesk\Data.lua` in the format below.
+
+The game reads that file only at login or `/reload`.
+
+**Without `Data.lua`** AuctionDesk still works from live AH searches: My Auctions
+(undercut checks, cancel-next), Post (live lowest price, break-even, one-click
+posting) and Buy (quantity buys, buy-next). What you lose: the market lines in item
+tooltips, the usual-price fallback when posting, the default price cap and
+"% of usual" in Buy, and the bag list's sort by worth. What you paid and your
+break-even come from AuctionDesk's own records and work either way.
+
+`ShoppingList.lua` is optional too: write it if you want a "buy these here" list
+to pop up at a given auction house.
+
 ## Install
 
 1. Copy the `AuctionDesk` folder into `World of Warcraft\_forever_\Interface\AddOns\`.
-2. Replace `Data.lua` (and, if you use it, `ShoppingList.lua`) with files from your
-   own collector. The shipped ones are tiny examples.
+2. Point your collector at `AddOns\AuctionDesk\Data.lua` (and, if you use it,
+   `ShoppingList.lua`). The shipped ones are tiny examples; overwrite them.
 3. Log in, or `/reload`. The game reads `Data.lua` and `ShoppingList.lua` **only at
    login or `/reload`**; rewrite them as often as you like, then reload.
+
+Updating AuctionDesk: replace every file except `Data.lua` and `ShoppingList.lua`,
+or your collector's next run will put them back anyway. Your purchase records live
+in SavedVariables and aren't touched.
 
 ## In game
 
@@ -96,8 +126,10 @@ Example: 10 bought at 117 for 15c each, mailed in one stack (30c), sold at 111:
 | Alliance | 111 | 5% |
 | Neutral (Blackwater) | 117 | 15% |
 
-These are the IDs of the Blizzard Game Data API for WoW Forever (Normal ruleset).
-Your faction's house comes from your character's faction. The neutral house is
+These are the house IDs of Blizzard's Game Data API for WoW Forever, US, Normal
+realms. 114 has been checked against in-game listings; 111 and 117 follow from how
+the houses are grouped (see "Getting market data"). Your faction's house comes from
+your character's faction. The neutral house is
 detected by town (Booty Bay, Gadgetzan, Everlook, by name on English clients), with
 the zones' map IDs as a fallback for other client languages. That fallback hasn't been
 tested yet: on a non-English client, open a neutral AH and run `/ad data`; its first
@@ -106,6 +138,96 @@ line names the house AuctionDesk thinks you're at.
 **If your IDs differ**, set them in `Data.lua` (no code change needed):
 `houses = { [<id>] = { faction = "Horde" | "Alliance" | "Neutral", ... } }`.
 Otherwise the defaults live in `ns.HOUSES` at the top of `Core.lua`.
+
+## Getting market data
+
+Everything here is Blizzard's public **Game Data API**. Blizzard hasn't documented
+the Forever parts yet; what follows was worked out by players (US, late 2026), so
+check it against your region.
+
+### Access
+
+1. Create a free API client at <https://develop.battle.net/access/clients>. No user
+   login or account linking is needed.
+2. Get a token (OAuth client credentials):
+   `POST https://oauth.battle.net/token` with `grant_type=client_credentials` and
+   HTTP Basic auth (client id : client secret). It lasts about 24 hours
+   (`expires_in`); get a new one on a `401`.
+3. Send it on every call: `Authorization: Bearer <token>`.
+
+Host: `https://us.api.blizzard.com` (other regions: `https://{region}.api.blizzard.com`).
+Limits: 100 requests a second and 36,000 an hour per client. Auctions need only a
+few calls an hour; throttle bulk item lookups and back off on `429`.
+
+### Auction houses
+
+Auction calls take `namespace=dynamic-forever-us` and no locale (they contain no names).
+
+| Call | Returns |
+|---|---|
+| `GET /data/wow/ruleset/index` | the rulesets |
+| `GET /data/wow/ruleset/{ruleset}/auctions/` | the houses (the trailing `/` is required) |
+| `GET /data/wow/ruleset/{ruleset}/auctions/{house}` | gear and other non-stackable items |
+| `GET /data/wow/ruleset/{ruleset}/auctions/{house}/commodities` | stackable goods |
+
+Every ruleset ID returns the same list of houses, so any valid one works (1 does).
+On US the houses come in groups of three (Alliance, Horde, Blackwater):
+110/113/116, **111/114/117**, 112/115/118 (empty), 119/120/121, 123/124/125.
+Normal realms are 111 / 114 / 117. The other groups aren't mapped yet (PvP is
+probably 110/113/116). If yours differ, see "Auction houses" above.
+
+### What a snapshot holds
+
+All prices are copper. Every auction has `id`, `item.id`, `quantity` and `time_left`
+(`SHORT`, `MEDIUM`, `LONG`, `VERY_LONG`).
+
+- **Commodities:** `unit_price` is **per unit**. No `buyout`, no variants.
+- **Items:** `buyout` is for the **whole auction**, so the unit price is
+  `buyout / quantity`. `bid` is optional; skip auctions without a buyout for pricing.
+  `item.bonus_lists` (sometimes `item.modifiers`) tell random-suffix variants
+  ("of the Bear") apart. `Data.lua` is keyed by item ID only, so merge them or
+  leave noisy gear out.
+- An item ID is in one feed or the other. If one ever appears in both, use the
+  commodity row.
+
+### Polling
+
+Each house is one shared snapshot that changes about **once an hour**; polling
+faster returns the same data. The minute it changes drifts after restarts. The
+`Last-Modified` header is the snapshot time: send it back as `If-Modified-Since`
+and you get `304 Not Modified` with no body (snapshots are several MB). A pattern
+that works: wake shortly before last `Last-Modified` + 1 hour, check every 30
+seconds until it changes, then wait again.
+
+### Working out the numbers
+
+Keep at least 7 days of hourly snapshots per house, then per item ID:
+
+- **Per snapshot:** listed units, auction count, lowest unit price, and the
+  **p10**: the unit price that 10% of the listed units are cheaper than (sort the
+  units by price, take the one at 10%).
+- **`usual`:** the median of the hourly p10 values over 7 days.
+- **`min`, `qty`, `listings`:** from the newest snapshot.
+- **Sales (`spd`, `avg`):** compare each snapshot with the one before. Auction IDs
+  stay the same between snapshots; a partial commodity buy just lowers `quantity`.
+  An auction that's gone (or shrank) while its last `time_left` couldn't have run
+  out was bought or cancelled. Roughly the least time left per band: `SHORT` 0 h,
+  `MEDIUM` 0.5 h, `LONG` 2 h, `VERY_LONG` 12 h. Count it as a sale when it was at
+  the cheap end of the book (about at or below `usual`): sellers rarely cancel those.
+  `spd` = sold units ÷ hours covered × 24; `avg` = sold value ÷ sold units.
+- **`book`:** units listed now at or under `usual` ÷ (`spd` × 0.5).
+
+Then write `Data.lua` (next section) after each new snapshot.
+
+### Item names and vendor prices (optional)
+
+`GET /data/wow/item/{itemId}?namespace=static-forever-us&locale=en_US` gives `name`,
+`quality`, `item_class`, `level` and `sell_price` (vendor price, copper). Without
+`locale`, `name` is an object with every language. Many Forever item IDs return
+`404` here (about two thirds of those seen on the AH in late 2026); cache the misses.
+If every static call fails, the namespace may need the current build, e.g.
+`static-1.60.1_70399-forever-us`. AuctionDesk doesn't need names in `Data.lua`; the
+game knows them. They're only useful for your own tool and for `ShoppingList.lua`.
 
 ## Files your tool writes
 

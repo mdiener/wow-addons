@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: AuctionDesk
 ## Notes: Auction house helper: prices from your tracker on tooltips, your auctions with a cancel-next button, posting help and buying several at once. Every buy, cancel and post is one click. /ad
-## Version: 1.0.0
+## Version: 1.0.1
 ## Author: Michael
 ## SavedVariables: AuctionDeskDB
 ## IconTexture: Interface\Icons\INV_Misc_Coin_02
