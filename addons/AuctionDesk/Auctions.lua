@@ -39,6 +39,7 @@ local auctions = {}          -- rows shown
 local floors = {}            -- itemKey string -> { floor, at }
 local ticked = {}            -- auctionID -> true/false (your choice survives refreshes)
 local waitingCancel          -- auctionID being canceled
+local gone = {}              -- canceled auctionIDs, kept out of stale lists until the AH closes
 
 local function statusOf(a)
 	-- this tab's own check, else a live search from Post or Buy, else the snapshot
@@ -75,6 +76,8 @@ local function rebuild()
 		if checked == nil then checked = kind == "under" or kind == "newer" end
 		a.checked = checked and not a.sold
 		a.kind = kind
+		local cancelling = a.auctionID == waitingCancel
+		if cancelling then status = "|cff999999cancelling|r" end
 		rows[#rows + 1] = {
 			a = a, checked = a.checked, checkable = not a.sold,
 			name = ns.QualityColor(a.itemID) .. a.name .. "|r",
@@ -83,7 +86,7 @@ local function rebuild()
 			lowest = floor and Money(floor) or "-",
 			status = status,
 		}
-		if a.checked then
+		if a.checked and not cancelling then
 			n = n + 1
 			cost = cost + (AH.GetCancelCost(a.auctionID) or 0)
 		end
@@ -130,19 +133,29 @@ local function scanPrices(force)
 	rebuild()
 end
 
-local function readOwned()
-	wipe(auctions)
+-- What a row shows that can change; same signature for every auction = no redraw.
+local function signature(list)
+	local s = {}
+	for i, a in ipairs(list) do
+		s[i] = ("%s:%s:%s:%s:%s"):format(a.auctionID, a.qty, a.unit, a.sold and 1 or 0, a.name)
+	end
+	return table.concat(s, ",")
+end
+
+-- force: redraw even when nothing changed (opening the tab)
+local function readOwned(force)
+	local fresh = {}
 	local owned = AH.GetOwnedAuctions and AH.GetOwnedAuctions() or {}
 	local sold = Enum and Enum.AuctionStatus and Enum.AuctionStatus.Sold or 1
 	for _, o in ipairs(owned) do
 		local key = o.itemKey
-		if key and o.buyoutAmount and o.buyoutAmount > 0 then
+		if key and o.buyoutAmount and o.buyoutAmount > 0 and not gone[o.auctionID] then
 			local commodity = ns.IsCommodityKey(key)
 			local qty = math.max(1, o.quantity or 1)
 			-- commodities: buyoutAmount is per unit. Items: per item, unless a real
 			-- stack was posted as one auction (rare outside commodities).
 			local unit = (commodity or not ns.Stacks(key.itemID)) and o.buyoutAmount or o.buyoutAmount / qty
-			auctions[#auctions + 1] = {
+			fresh[#fresh + 1] = {
 				auctionID = o.auctionID, key = key, itemID = key.itemID, link = o.itemLink,
 				name = ns.ItemName(key, o.itemLink), qty = qty, unit = unit,
 				commodity = commodity, ks = ns.KeyString(key, commodity),
@@ -150,17 +163,30 @@ local function readOwned()
 			}
 		end
 	end
-	table.sort(auctions, function(x, y)
+	table.sort(fresh, function(x, y)
 		if x.sold ~= y.sold then return y.sold end
 		if x.name ~= y.name then return x.name < y.name end
-		return x.unit < y.unit
+		if x.unit ~= y.unit then return x.unit < y.unit end
+		return x.auctionID < y.auctionID -- same item and price: keep a fixed order
 	end)
+	if not force and signature(fresh) == signature(auctions) then return end -- nothing changed: no redraw
+	wipe(auctions)
+	for i, a in ipairs(fresh) do auctions[i] = a end
 	-- forget ticks for auctions that are gone
 	local live = {}
 	for _, a in ipairs(auctions) do live[a.auctionID] = true end
 	for id in pairs(ticked) do if not live[id] then ticked[id] = nil end end
-	rebuild()
-	if ns.ActiveTab() == "auctions" then scanPrices(false) end
+	-- scanPrices redraws when it has queued the searches
+	if ns.ActiveTab() == "auctions" then scanPrices(false) else rebuild() end
+end
+
+-- The game can send several list updates in a row (ours, Blizzard's own UI):
+-- read once after they settle.
+local readPending
+local function readOwnedSoon()
+	if readPending then return end
+	readPending = true
+	C_Timer.After(0.2, function() readPending = nil; readOwned() end)
 end
 
 -- One cancel per click: the first ticked auction that can be cancelled.
@@ -265,20 +291,24 @@ ns.AddTab({
 	end,
 	show = function()
 		if ns.ahOpen then AH.QueryOwnedAuctions({}) end
-		readOwned()
+		readOwned(true)
 	end,
 })
 
-ns.On("OWNED_AUCTIONS_UPDATED", readOwned)
+ns.On("OWNED_AUCTIONS_UPDATED", readOwnedSoon)
 
+-- A cancel removes just that row; no reload of the whole list.
 ns.On("AUCTION_CANCELED", function(auctionID)
-	if waitingCancel == auctionID or not auctionID then waitingCancel = nil end
+	auctionID = auctionID or waitingCancel
+	waitingCancel = nil
+	if not auctionID then rebuild(); return end
+	gone[auctionID] = true -- auction IDs are never reused
 	ticked[auctionID] = nil
 	for i, a in ipairs(auctions) do
 		if a.auctionID == auctionID then table.remove(auctions, i); break end
 	end
 	rebuild()
-	if ns.ahOpen then AH.QueryOwnedAuctions({}) end
 end)
 
 ns.On("AUCTION_HOUSE_SHOW", function() wipe(floors) end)
+ns.On("AUCTION_HOUSE_CLOSED", function() wipe(gone) end)
