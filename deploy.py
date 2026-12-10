@@ -14,6 +14,9 @@ Kept as they are in the game folder (never copied, never deleted):
 
 Every .lua file is syntax-checked with luac5.1 first; one error stops the whole
 deploy before anything is copied. /reload in game to load the new code.
+
+Paths come from .env (see .env.example): WOW_ADDONS_DIR (the game's AddOns
+folder) and LUAC (luac5.1, if it isn't on PATH).
 """
 
 import argparse
@@ -23,9 +26,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent / "addons"
-GAME = Path(r"E:\games\Blizzard\World of Warcraft\_forever_\Interface\AddOns")
-LUAC = Path(r"D:\bin\luabinaries\luac5.1.exe")
+sys.path.insert(0, str(Path(__file__).resolve().parent / "scripts"))
+import config  # noqa: E402  (loads .env)
+
+REPO = config.ROOT / "addons"
 
 # paths relative to the addon folder, written in the game folder by other tools
 KEEP = {
@@ -37,21 +41,18 @@ def files_in(folder: Path) -> set[str]:
     return {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()}
 
 
-def syntax_errors(addon: Path, keep: set[str]) -> list[str]:
-    if not LUAC.exists():
-        print(f"warning: {LUAC} not found, skipping the syntax check")
-        return []
+def syntax_errors(addon: Path, keep: set[str], luac: str) -> list[str]:
     errors = []
     for rel in sorted(files_in(addon) - keep):
         if rel.endswith(".lua"):
-            r = subprocess.run([str(LUAC), "-p", str(addon / rel)], capture_output=True, text=True)
+            r = subprocess.run([luac, "-p", str(addon / rel)], capture_output=True, text=True)
             if r.returncode:
                 errors.append((r.stderr or r.stdout).strip())
     return errors
 
 
-def deploy(name: str, dry: bool) -> int:
-    src, dst = REPO / name, GAME / name
+def deploy(name: str, game: Path, dry: bool) -> int:
+    src, dst = REPO / name, game / name
     keep = KEEP.get(name, set())
     ours, theirs = files_in(src) - keep, (files_in(dst) if dst.exists() else set()) - keep
 
@@ -82,8 +83,10 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true", help="show what would change, change nothing")
     args = ap.parse_args()
 
-    if not GAME.is_dir():
-        print(f"game AddOns folder not found: {GAME}")
+    game = config.game_addons_dir()
+    luac = config.luac()
+    if not luac:
+        print("luac5.1 not found: put it on PATH or set LUAC in .env (see .env.example)")
         return 1
     available = sorted(p.name for p in REPO.iterdir() if p.is_dir() and any(p.glob("*.toc")))
     names = args.addons or available
@@ -92,7 +95,7 @@ def main() -> int:
         print(f"not an addon in {REPO}: {', '.join(unknown)}  (have: {', '.join(available)})")
         return 1
 
-    errors = [e for n in names for e in syntax_errors(REPO / n, KEEP.get(n, set()))]
+    errors = [e for n in names for e in syntax_errors(REPO / n, KEEP.get(n, set()), luac)]
     if errors:
         print("Lua syntax errors, nothing deployed:")
         print("\n".join(errors))
@@ -100,7 +103,7 @@ def main() -> int:
 
     total = 0
     for n in names:
-        total += deploy(n, args.dry_run)
+        total += deploy(n, game, args.dry_run)
     verb = "would change" if args.dry_run else "changed"
     print(f"{verb} {total} file(s) in {len(names)} addon(s)" + ("" if args.dry_run or not total else "; /reload in game"))
     return 0
