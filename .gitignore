@@ -1,0 +1,5 @@
+# Written into the game folder by the price tracker; deploy.py never copies them.
+addons/AuctionDesk/Data.lua
+addons/AuctionDesk/ShoppingList.lua
+__pycache__/
+dist/
