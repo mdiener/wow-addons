@@ -178,8 +178,12 @@ updateButtons = function()
 		end
 	end
 	if p and p.usual then
-		d.usual:SetText(("Usual %s · lowest at snapshot %s · sells %s a day"):format(
-			Money(p.usual), p.min and Money(p.min) or "-", p.spd and ("%.0f"):format(p.spd) or "?"))
+		-- once this item has been searched here, the live lowest replaces the snapshot's
+		local lv = ns.LivePrice(pick.itemID)
+		local lowest = lv and (lv.floor and ("lowest now " .. Money(lv.floor)) or "nobody else selling")
+			or ("lowest at snapshot " .. (p.min and Money(p.min) or "-"))
+		d.usual:SetText(("Usual %s · %s · sells %s a day"):format(
+			Money(p.usual), lowest, p.spd and ("%.0f"):format(p.spd) or "?"))
 	else
 		d.usual:SetText("No tracker data for this item.")
 	end

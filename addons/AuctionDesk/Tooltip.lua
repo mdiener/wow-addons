@@ -17,12 +17,23 @@ local function speed(p)
 	return s
 end
 
+-- "Lowest now (checked 2 min ago)   18c (80 by others)": your latest live search here
+local function liveLine(tt, lv)
+	local label = ("Lowest now (checked %s)"):format(ns.Age(time() - lv.at))
+	if lv.floor then
+		tt:AddDoubleLine(label, ("%s (%d by others)"):format(Money(lv.floor), lv.count or 0), 1, 1, 1, 0.5, 1, 0.5)
+	else
+		tt:AddDoubleLine(label, "nobody else selling", 1, 1, 1, 0.5, 1, 0.5)
+	end
+end
+
 local function addLines(tt, itemID, count)
 	if not itemID or (ns.DB and ns.DB.settings.tooltip == false) then return end
 	local house = ns.CurrentHouse()
 	local p = ns.Price(itemID, house)
+	local lv = ns.LivePrice(itemID, house) -- you searched it here: live beats the snapshot
 	local cost = ns.Cost(itemID)
-	if not p and not cost then return end
+	if not p and not cost and not lv then return end
 	local name = ns.HouseName(house)
 	tt:AddLine(" ")
 	tt:AddLine(("AuctionDesk · %s (%s)"):format(name, ns.Age(ns.DataAge(house))), 0.9, 0.7, 0.13)
@@ -30,7 +41,9 @@ local function addLines(tt, itemID, count)
 		local usual = p.usual and Money(p.usual) or "-"
 		if count and count > 1 and p.usual then usual = usual .. (" · x%d: %s"):format(count, Money(p.usual * count)) end
 		tt:AddDoubleLine("Usual price", usual, 1, 1, 1, 1, 1, 1)
-		if p.min then
+		if lv then
+			liveLine(tt, lv) -- replaces the snapshot's lowest price
+		elseif p.min then
 			local listed = ("%s (%d listed)"):format(Money(p.min), p.qty or 0)
 			tt:AddDoubleLine("Lowest at snapshot", listed, 1, 1, 1, 1, 1, 1)
 		else
@@ -40,6 +53,7 @@ local function addLines(tt, itemID, count)
 		local sp = speed(p)
 		if sp then tt:AddDoubleLine("Sells (estimate)", sp, 1, 1, 1, 0.8, 0.8, 0.8) end
 	end
+	if lv and not p then liveLine(tt, lv) end
 	if cost then
 		local _, _, paid, post = ns.Cost(itemID)
 		tt:AddDoubleLine("You paid (30d avg)", Money(paid), 1, 1, 1, 1, 1, 1)

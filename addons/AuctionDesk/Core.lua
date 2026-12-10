@@ -391,6 +391,61 @@ local function sameKey(a, b)
 		and (a.itemSuffix or 0) == (b.itemSuffix or 0)
 end
 
+-- Lowest price by OTHER sellers in a result list, the next price above it,
+-- and how many units others have listed. Your own auctions don't count.
+function ns.Floor(results)
+	local floor, nextUp, count = nil, nil, 0
+	for _, r in ipairs(results or {}) do
+		if (r.qty or 0) > (r.ownQty or 0) then
+			count = count + (r.qty - (r.ownQty or 0))
+			if not floor then
+				floor = r.unit
+			elseif r.unit > floor and not nextUp then
+				nextUp = r.unit
+			end
+		end
+	end
+	return floor, nextUp, count
+end
+
+-- "c<itemID>" for commodities, "i<itemID>:<itemLevel>:<suffix>" for items
+function ns.KeyString(key, commodity)
+	if commodity then return "c" .. key.itemID end
+	return ("i%d:%d:%d"):format(key.itemID, key.itemLevel or 0, key.itemSuffix or 0)
+end
+
+-- ------------------------------------------------------------ live prices
+-- The newest search result per item, from any tab. Once you've searched an
+-- item at this auction house, tooltips and the tabs show that live price
+-- instead of the tracker's snapshot (unless the snapshot is newer).
+local live = { byItem = {}, byKey = {} }
+
+local function remember(job, results)
+	if not results then return end
+	local itemID = job.commodity and job.itemID or (job.itemKey and job.itemKey.itemID)
+	if not itemID then return end
+	local floor, nextUp, count = ns.Floor(results)
+	local e = {
+		floor = floor, nextUp = nextUp, count = count, results = results,
+		at = time(), house = ns.CurrentHouse(),
+	}
+	live.byItem[itemID] = e
+	live.byKey[ns.KeyString(job.commodity and { itemID = itemID } or job.itemKey, job.commodity)] = e
+end
+
+local function fresh(e, house)
+	if not e or e.house ~= (house or ns.CurrentHouse()) then return nil end
+	local h = ns.HouseData(e.house)
+	if h and h.snapshot and h.snapshot > e.at then return nil end -- the tracker has newer data
+	return e
+end
+
+-- Live price facts for an item at a house (default: the current one), or nil:
+-- { floor, nextUp, count, results, at (unix secs), house }. floor is nil when
+-- nobody else is selling.
+function ns.LivePrice(itemID, house) return fresh(itemID and live.byItem[itemID], house) end
+function ns.LiveByKey(ks, house) return fresh(ks and live.byKey[ks], house) end
+
 local pump
 
 local function finish(results)
@@ -399,6 +454,8 @@ local function finish(results)
 	if job then
 		ns.lastResults = ns.lastResults or {}
 		if job.commodity then ns.lastResults["c" .. job.itemID] = { at = GetTime(), list = results } end
+		local okLive, errLive = pcall(remember, job, results)
+		if not okLive then geterrorhandler()(errLive) end
 		local ok, err = pcall(job.cb, results, job)
 		if not ok then geterrorhandler()(err) end
 	end

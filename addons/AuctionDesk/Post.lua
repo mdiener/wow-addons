@@ -223,8 +223,17 @@ local function searchSelected()
 	end
 end
 
+-- A live search of this item from another tab, as this tab's starting point
+-- (Post searches the same way: commodities by item, items with level and suffix cleared).
+local function knownMarket(g)
+	local ks = g.commodity and ("c" .. g.itemID) or ("i%d:0:0"):format(g.itemID)
+	local lv = ns.LiveByKey(ks)
+	if not lv then return nil end
+	return { results = lv.results, floor = lv.floor, at = GetTime() - (time() - lv.at) }
+end
+
 local function selectItem(g)
-	sel, market, pendingPost = g, nil, nil
+	sel, market, pendingPost = g, knownMarket(g), nil
 	-- start at the most you can post; the box stays editable
 	local max = g.count
 	if AH.GetAvailablePostCount then
