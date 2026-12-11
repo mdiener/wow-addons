@@ -82,11 +82,15 @@ setting and "Price data info".
   AuctionDesk didn't see you post either. If it did see you post, it compares how many
   others were at your price then and now instead.
 
-Undercut and "behind" rows are ticked; "Cancel next" cancels one ticked auction per click. The row
+Undercut and "behind" rows are ticked; "Tick undercut" redoes that and "Untick all" clears
+every tick. "Cancel next" cancels one ticked auction per click. The row
 reads "cancelling" until the game confirms, then just that row goes; the rest of the
 list stays where it is.
 
-**Post.** Your bags, sorted by worth. Pick an item: it searches the live price and
+**Post.** Your bags, sorted by worth. While you post an item the order holds, so rows
+don't slide as its stack shrinks; it re-sorts once that item is all posted. A yellow "!"
+marks items your shopping list planned to sell here at a price more than 3% off the lowest
+listing; the item's detail shows that price and "List price" uses it. Pick an item: it searches the live price and
 suggests one by this rule: match the lowest price (never undercut); if the lowest is
 under your break-even, match the cheapest listing that pays; else the usual price;
 else hold. The quantity starts at the most you can post. "Check price" searches again
@@ -310,7 +314,8 @@ AuctionDeskShopping = {
     [117] = {
       note = "Round for 111: mail everything to your seller.",   -- optional, shown at the top
       items = {
-        { itemID = 2589, name = "Linen Cloth", qty = 200, maxPrice = 25, note = "post 111 at 40c" },
+        { itemID = 2589, name = "Linen Cloth", qty = 200, maxPrice = 25,
+          postHouse = 111, postPrice = 40, note = "Post 111 at 40c" },
         { itemID = 2073, name = "Dwarven Hatchet", qty = 1, maxPrice = 9500 },
         { itemID = 12037, name = "Mystery Meat" },               -- qty and maxPrice optional
       },
@@ -329,7 +334,9 @@ AuctionDeskShopping = {
 | `items[i].name` | yes | the exact name as the AH search should get it (copyable) |
 | `items[i].qty` | no | how many to buy; the row shows "bought/qty" and greys out when done |
 | `items[i].maxPrice` | no | highest price to pay, **copper per unit**; becomes Find's price cap |
-| `items[i].note` | no | shown in the row's tooltip |
+| `items[i].postHouse` | no | house ID where you plan to sell it |
+| `items[i].postPrice` | no | planned selling price there, **copper per unit**. Post shows it and flags the item when it's more than 3% off the lowest listing |
+| `items[i].note` | no | shown in the row's tooltip. Without `postHouse`/`postPrice`, a note containing "Post <house> at <price>" (e.g. `Post 114 at 61s87`, `1g24` = 1g 24s) counts as the plan |
 
 Rows appear in file order (bought-out rows grey out); the text view lists still-to-buy names first.
 

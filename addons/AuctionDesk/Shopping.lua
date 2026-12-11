@@ -17,6 +17,44 @@ local function listFor(h)
 	if l and type(l.items) == "table" and #l.items > 0 then return l end
 end
 
+-- "61s87" -> 6187, "8g82s09", "1g24" (gold, then silver), "75s", "40c"
+local function parseMoney(s)
+	local g, sv, c = s:match("^(%d+)g(%d+)s(%d+)c?$")
+	if g then return g * 10000 + sv * 100 + c end
+	g, sv = s:match("^(%d+)g(%d+)s?$")
+	if g then return g * 10000 + sv * 100 end
+	g = s:match("^(%d+)g$")
+	if g then return g * 10000 end
+	sv, c = s:match("^(%d+)s(%d+)c?$")
+	if sv then return sv * 100 + c end
+	sv = s:match("^(%d+)s$")
+	if sv then return sv * 100 end
+	c = s:match("^(%d+)c$")
+	if c then return tonumber(c) end
+end
+
+-- The price the list plans for posting this item at this house: postHouse and
+-- postPrice, or else "Post <house> at <price>" in the note (older lists).
+-- Returns copper per unit, or nil.
+function ns.PlannedPost(itemID, house)
+	local d = AuctionDeskShopping
+	if not (itemID and house and d and type(d.houses) == "table") then return nil end
+	for _, l in pairs(d.houses) do
+		for _, it in ipairs(type(l) == "table" and type(l.items) == "table" and l.items or {}) do
+			if it.itemID == itemID then
+				if it.postHouse == house and type(it.postPrice) == "number" then return it.postPrice end
+				if it.postHouse == nil and type(it.note) == "string" then
+					local h, m = it.note:match("[Pp]ost (%d+) at ([%dgsc]+)")
+					if h and tonumber(h) == house then
+						local price = parseMoney(m)
+						if price then return price end
+					end
+				end
+			end
+		end
+	end
+end
+
 -- bought counts reset whenever the list file is rewritten
 local function boughtTable(h)
 	local gen = AuctionDeskShopping and AuctionDeskShopping.generated or 0

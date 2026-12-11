@@ -22,7 +22,12 @@ local function itemLocation(bag, slot)
 	return ItemLocation:CreateFromBagAndSlot(bag, slot)
 end
 
+-- Sorted by worth, but while you post the selected item the order holds:
+-- rows don't slide around under the mouse as its stack shrinks. New items go
+-- last; the list re-sorts once that item is all posted (or the AH closes).
 local function scanBags()
+	local hold = {}
+	if sel then for i, g in ipairs(bagItems) do hold[g.gk] = i end end
 	local groups, order = {}, {}
 	for bag = 0, (NUM_BAG_SLOTS or 4) do
 		for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
@@ -51,6 +56,9 @@ local function scanBags()
 		g.name = ns.ItemName(nil, g.link) or "?"
 	end
 	table.sort(order, function(a, b)
+		local ha, hb = hold[a.gk], hold[b.gk]
+		if ha and hb then return ha < hb end
+		if ha or hb then return ha ~= nil end
 		if a.value ~= b.value then return a.value > b.value end
 		return a.name < b.name
 	end)
@@ -60,11 +68,17 @@ end
 local function refreshList()
 	if not list then return end
 	local rows = {}
+	local house = ns.CurrentHouse()
 	for _, g in ipairs(bagItems) do
 		local p = ns.Price(g.itemID)
+		-- the shopping list planned another price than the lowest we know of: "!"
+		g.plan = ns.PlannedPost(g.itemID, house)
+		local lv = g.plan and ns.LiveByKey(g.commodity and ("c" .. g.itemID) or ("i%d:0:0"):format(g.itemID))
+		local low = lv and lv.floor or (p and p.min)
+		g.planDiffers = g.plan and ns.PricesDiffer(g.plan, low) or false
 		rows[#rows + 1] = {
 			g = g, selected = sel and sel.gk == g.gk,
-			name = ns.QualityColor(g.itemID) .. g.name .. "|r",
+			name = (g.planDiffers and "|cffffd100!|r " or "") .. ns.QualityColor(g.itemID) .. g.name .. "|r",
 			count = tostring(g.count),
 			usual = g.usual and Money(g.usual) or "-",
 			spd = p and p.spd and (p.spd >= 10 and ("%.0f"):format(p.spd) or ("%.1f"):format(p.spd)) or "-",
@@ -174,6 +188,13 @@ local function updateDetail(resetPrice)
 	d.title:SetText(("%s%s|r · %d in bags"):format(ns.QualityColor(sel.itemID), sel.name, sel.count))
 	local qty = tonumber(d.qty:GetText()) or sel.count
 	local price, why, be, beWhy = suggest(sel, qty)
+	local plan = ns.PlannedPost(sel.itemID, ns.CurrentHouse())
+	d.plan = plan
+	d.usePlan:SetShown(plan ~= nil)
+	if plan and price and ns.PricesDiffer(plan, price) then
+		why = (why or "") .. ("\n|cffffd100The shopping list planned %s here, %s than this. Check which is right; \"List price\" uses it.|r"):format(
+			Money(plan, nil, true), plan > price and "higher" or "lower")
+	end
 
 	local lines = {}
 	if market and market.results then
@@ -193,6 +214,7 @@ local function updateDetail(resetPrice)
 	if #facts > 0 then lines[#lines + 1] = table.concat(facts, " · ") end
 	local cost = ns.CostLine(sel.itemID)
 	if cost then lines[#lines + 1] = cost end
+	if plan then lines[#lines + 1] = "shopping list: post at " .. Money(plan, nil, true) end
 	if be then
 		lines[#lines + 1] = ("break-even %s after the %d%% cut (%s)"):format(Money(be), ns.Cut(ns.CurrentHouse()) * 100 + 0.5,
 			beWhy == "paid" and "from what you paid" or "a vendor pays more than that")
@@ -213,6 +235,7 @@ local function searchSelected()
 		if sel ~= g then return end
 		market = { results = results or {}, floor = ns.Floor(results), at = GetTime() }
 		updateDetail(not detail.price.userSet)
+		refreshList() -- the row's "!" follows the live price
 	end
 	if g.commodity then
 		ns.Search({ itemID = g.itemID, commodity = true, cb = done })
@@ -316,6 +339,18 @@ local function buildDetail(panel)
 	reset:SetPoint("LEFT", d.price, "RIGHT", 8, 0)
 	reset:SetScript("OnClick", function() d.price.userSet = false; pendingPost = nil; updateDetail(true) end)
 
+	d.usePlan = ns.Button(d, "List price", 70, 20)
+	d.usePlan:SetPoint("LEFT", reset, "RIGHT", 4, 0)
+	d.usePlan:SetScript("OnClick", function()
+		if not d.plan then return end
+		d.price:Set(roundPrice(d.plan))
+		d.price.userSet = true -- a new price check won't replace it
+		pendingPost = nil
+		updateTotals()
+	end)
+	ns.Tip(d.usePlan, "List price", "Uses the price your shopping list planned for this item at this auction house.")
+	d.usePlan:Hide()
+
 	local ql = ns.Text(d, "GameFontNormalSmall")
 	ql:SetText("Quantity")
 	ql:SetPoint("TOPLEFT", pl, "BOTTOMLEFT", 0, -16)
@@ -375,6 +410,13 @@ ns.AddTab({
 			onEnter = function(row, f)
 				GameTooltip:SetOwner(f, "ANCHOR_RIGHT")
 				GameTooltip:SetBagItem(row.g.bag, row.g.slot)
+				if row.g.plan then
+					GameTooltip:AddLine(" ")
+					GameTooltip:AddDoubleLine("Shopping list: post at", Money(row.g.plan, nil, true), 1, 0.82, 0, 1, 1, 1)
+					if row.g.planDiffers then
+						GameTooltip:AddLine("That's not the lowest price listed (\"!\"): check which is right before you post.", 1, 0.82, 0, true)
+					end
+				end
 				GameTooltip:Show()
 			end,
 		})
@@ -388,6 +430,7 @@ ns.AddTab({
 			local keep
 			for _, g in ipairs(bagItems) do if g.gk == sel.gk then keep = g end end
 			sel = keep
+			if not sel then scanBags() end -- it's gone: back to sorted by worth
 		end
 		refreshList()
 		updateDetail(false)
@@ -406,6 +449,7 @@ local function bagsChanged()
 			if q > keep.count then detail.qty:SetText(tostring(keep.count)) end
 		else
 			sel, market = nil, nil
+			scanBags() -- that item is done: back to sorted by worth
 		end
 	end
 	refreshList()
@@ -419,6 +463,11 @@ ns.On("AUCTION_HOUSE_AUCTION_CREATED", function()
 	if sel and ns.ActiveTab() == "post" then
 		C_Timer.After(0.5, searchSelected)
 	end
+end)
+
+-- next visit starts fresh: no stale selection, list sorted by worth
+ns.On("AUCTION_HOUSE_CLOSED", function()
+	sel, market, pendingPost = nil, nil, nil
 end)
 
 ns.On("AUCTION_HOUSE_POST_ERROR", function()

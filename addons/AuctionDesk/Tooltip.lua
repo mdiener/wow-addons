@@ -82,16 +82,27 @@ local function stackCount(tt)
 end
 
 local function fromTooltip(tt, data)
-	if tt._auctionDeskDone then return end
-	local link
-	if TooltipUtil and TooltipUtil.GetDisplayedItem then
-		link = select(2, TooltipUtil.GetDisplayedItem(tt))
-	elseif tt.GetItem then
-		link = select(2, tt:GetItem())
+	-- an item shown inside another tooltip (the dish in a recipe) is not ours to price
+	if data and tt.GetPrimaryTooltipData then
+		local primary = tt:GetPrimaryTooltipData()
+		if primary and primary ~= data then return end
 	end
-	local id = ns.ItemIDFromLink(link) or (data and type(data.id) == "number" and data.id)
-	if id then
-		tt._auctionDeskDone = true
+	-- The tooltip data names the item the tooltip is about. Ask it first:
+	-- GetDisplayedItem/GetItem answer with the item a recipe teaches, so a
+	-- recipe tooltip would show the cooked dish's prices.
+	local id = data and type(data.id) == "number" and data.id or nil
+	if not id then
+		local link
+		if TooltipUtil and TooltipUtil.GetDisplayedItem then
+			link = select(2, TooltipUtil.GetDisplayedItem(tt))
+		elseif tt.GetItem then
+			link = select(2, tt:GetItem())
+		end
+		id = ns.ItemIDFromLink(link)
+	end
+	-- once per item, so an earlier call for another item can't block this one
+	if id and tt._auctionDeskDone ~= id then
+		tt._auctionDeskDone = id
 		addLines(tt, id, stackCount(tt))
 	end
 end
