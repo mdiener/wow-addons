@@ -84,14 +84,16 @@ local function rebuild()
 		if checked == nil then checked = kind == "under" or kind == "newer" end
 		a.checked = checked and not a.sold
 		a.kind, a.ahead = kind, ahead
+		-- 1g 39s 90c vs 1g 39s 87c both read "1g 39s": show the copper when it matters
+		local exact = floor and floor ~= a.unit and Money(floor) == Money(a.unit)
 		local cancelling = a.auctionID == waitingCancel
 		if cancelling then status = "|cff999999cancelling|r" end
 		rows[#rows + 1] = {
 			a = a, checked = a.checked, checkable = not a.sold,
 			name = ns.QualityColor(a.itemID) .. a.name .. "|r",
 			qty = tostring(a.qty),
-			yours = Money(a.unit),
-			lowest = floor and Money(floor) or "-",
+			yours = Money(a.unit, nil, exact),
+			lowest = floor and Money(floor, nil, exact) or "-",
 			status = status,
 		}
 		if a.checked and not cancelling then
@@ -197,17 +199,36 @@ local function readOwnedSoon()
 	C_Timer.After(0.2, function() readPending = nil; readOwned() end)
 end
 
+-- Ask the server for the real list; rows we saw cancelled stay out (gone).
+local function resync()
+	if ns.ahOpen and AH.QueryOwnedAuctions then AH.QueryOwnedAuctions({}) end
+end
+
+-- A cancel that wasn't confirmed: reload the list so an auction that did go
+-- disappears. failed (the server said no): untick it so the next click moves on.
+local function cancelUnconfirmed(auctionID, failed)
+	if not auctionID or waitingCancel ~= auctionID then return end
+	waitingCancel = nil
+	if failed then ticked[auctionID] = false end
+	resync()
+	rebuild()
+end
+
 -- One cancel per click: the first ticked auction that can be cancelled.
 local function cancelNext()
 	if waitingCancel then return end
 	for _, a in ipairs(auctions) do
 		if a.checked and not a.sold then
 			if AH.CanCancelAuction(a.auctionID) then
-				waitingCancel = a.auctionID
-				AH.CancelAuction(a.auctionID)
-				C_Timer.After(5, function()
-					if waitingCancel == a.auctionID then waitingCancel = nil; rebuild() end
-				end)
+				local id = a.auctionID
+				waitingCancel = id
+				local ok, err = pcall(AH.CancelAuction, id)
+				if not ok then
+					print("|cffffd100AuctionDesk:|r couldn't cancel " .. a.name .. ": " .. tostring(err))
+					cancelUnconfirmed(id, true)
+					return
+				end
+				C_Timer.After(5, function() cancelUnconfirmed(id) end)
 				rebuild()
 				return
 			else
@@ -224,9 +245,9 @@ local function rowTooltip(row, frame)
 	if a.link then GameTooltip:SetHyperlink(a.link) else GameTooltip:SetText(a.name) end
 	GameTooltip:AddLine(" ")
 	if a.commodity then
-		GameTooltip:AddDoubleLine("Your price per unit", Money(a.unit), 1, 1, 1, 1, 1, 1)
+		GameTooltip:AddDoubleLine("Your price per unit", Money(a.unit, nil, true), 1, 1, 1, 1, 1, 1)
 	else
-		GameTooltip:AddDoubleLine("Your buyout", Money(a.unit * a.qty), 1, 1, 1, 1, 1, 1)
+		GameTooltip:AddDoubleLine("Your buyout", Money(a.unit * a.qty, nil, true), 1, 1, 1, 1, 1, 1)
 	end
 	if a.timeLeft then GameTooltip:AddDoubleLine("Time left", SecondsToTime(a.timeLeft), 1, 1, 1, 1, 1, 1) end
 	if not a.sold then
@@ -243,7 +264,7 @@ local function rowTooltip(row, frame)
 	elseif a.kind == "ok" and f and f.floor and a.unit == f.floor then
 		GameTooltip:AddLine("Tied at the lowest price, and yours is the newest listing there, so it sells first.", 0.3, 1, 0.3, true)
 	elseif a.kind == "under" and f and f.floor then
-		GameTooltip:AddLine(("Someone is cheaper: %s. Cancel and repost at that price (don't undercut)."):format(Money(f.floor)), 1, 0.3, 0.3, true)
+		GameTooltip:AddLine(("Someone is cheaper: %s. Cancel and repost at that price (don't undercut)."):format(Money(f.floor, nil, true)), 1, 0.3, 0.3, true)
 	elseif a.kind == "unknown" or not f then
 		GameTooltip:AddLine("Not checked yet: \"~\" means compared with the tracker's last snapshot.", 0.6, 0.6, 0.6, true)
 	end
@@ -277,7 +298,7 @@ ns.AddTab({
 		summary:SetPoint("TOPLEFT", list, "BOTTOMLEFT", 4, -6)
 		summary:SetWidth(380)
 
-		cancelBtn = ns.Button(panel, "Cancel next", 150, 24)
+		cancelBtn = ns.Button(panel, "Cancel next", 112, 24)
 		cancelBtn:SetPoint("BOTTOMRIGHT", 0, 4)
 		cancelBtn:SetScript("OnClick", cancelNext)
 		ns.Tip(cancelBtn, "Cancel next", {
@@ -285,12 +306,12 @@ ns.AddTab({
 			"Undercut auctions are ticked for you; tick or untick any row.",
 		})
 
-		scanBtn = ns.Button(panel, "Check prices", 110, 24)
+		scanBtn = ns.Button(panel, "Check prices", 100, 24)
 		scanBtn:SetPoint("BOTTOMLEFT", 0, 4)
 		scanBtn:SetScript("OnClick", function() scanPrices(true) end)
 		ns.Tip(scanBtn, "Check prices", "Searches the auction house once for each item you have listed, to see who's cheaper. Searches wait whenever the game says to slow down.")
 
-		local tickAll = ns.Button(panel, "Tick undercut", 100, 24)
+		local tickAll = ns.Button(panel, "Tick undercut", 96, 24)
 		tickAll:SetPoint("LEFT", scanBtn, "RIGHT", 4, 0)
 		tickAll:SetScript("OnClick", function()
 			for _, a in ipairs(auctions) do
@@ -299,6 +320,15 @@ ns.AddTab({
 			rebuild()
 		end)
 		ns.Tip(tickAll, "Tick undercut", "Ticks the auctions someone is cheaper than, or that someone matched after you posted, and unticks the rest.")
+
+		local untickAll = ns.Button(panel, "Untick all", 80, 24)
+		untickAll:SetPoint("LEFT", tickAll, "RIGHT", 4, 0)
+		untickAll:SetScript("OnClick", function()
+			-- false, not nil: nil would let the next price check tick them again
+			for _, a in ipairs(auctions) do ticked[a.auctionID] = false end
+			rebuild()
+		end)
+		ns.Tip(untickAll, "Untick all", "Unticks every auction, so \"Cancel next\" cancels nothing until you tick some. A new price check won't tick them again.")
 	end,
 	show = function()
 		if ns.ahOpen then AH.QueryOwnedAuctions({}) end
@@ -309,17 +339,31 @@ ns.AddTab({
 ns.On("OWNED_AUCTIONS_UPDATED", readOwnedSoon)
 
 -- A cancel removes just that row; no reload of the whole list.
+-- Stackables can confirm with an ID that isn't in the list (or none): then
+-- it's the one we were waiting on.
 ns.On("AUCTION_CANCELED", function(auctionID)
-	auctionID = auctionID or waitingCancel
-	waitingCancel = nil
-	if not auctionID then rebuild(); return end
-	gone[auctionID] = true -- auction IDs are never reused
-	ticked[auctionID] = nil
+	local index
 	for i, a in ipairs(auctions) do
-		if a.auctionID == auctionID then table.remove(auctions, i); break end
+		if a.auctionID == auctionID then index = i; break end
+	end
+	if not index and waitingCancel then
+		auctionID = waitingCancel
+		for i, a in ipairs(auctions) do
+			if a.auctionID == auctionID then index = i; break end
+		end
+	end
+	waitingCancel = nil
+	if index then
+		gone[auctionID] = true -- auction IDs are never reused
+		ticked[auctionID] = nil
+		table.remove(auctions, index)
 	end
 	rebuild()
+	resync() -- the server's list catches anything else; gone rows stay out
 end)
+
+-- The server turned the cancel down (often: that auction is already gone).
+ns.On("AUCTION_HOUSE_SHOW_ERROR", function() cancelUnconfirmed(waitingCancel, true) end)
 
 ns.On("AUCTION_HOUSE_SHOW", function() wipe(floors) end)
 ns.On("AUCTION_HOUSE_CLOSED", function() wipe(gone) end)

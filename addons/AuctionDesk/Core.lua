@@ -40,8 +40,9 @@ function ns.Stacks(itemID)
 	return (maxStack or 1) > 1
 end
 
--- 12g 34s 56c, colored, compact: silver and copper are left off once gold is big
-function ns.Money(c, plain)
+-- 12g 34s 56c, colored, compact: silver and copper are left off once gold is big.
+-- exact keeps every non-zero part (two prices that differ by a few copper).
+function ns.Money(c, plain, exact)
 	if not c then return "-" end
 	c = math.floor(c + 0.5)
 	local neg = c < 0
@@ -50,7 +51,13 @@ function ns.Money(c, plain)
 	local G, S, C = "|cffffd700g|r", "|cffc7c7cfs|r", "|cffeda55fc|r"
 	if plain then G, S, C = "g", "s", "c" end
 	local out
-	if g >= 100 then
+	if exact then
+		local parts = {}
+		if g > 0 then parts[#parts + 1] = g .. G end
+		if s > 0 then parts[#parts + 1] = s .. S end
+		if cp > 0 or #parts == 0 then parts[#parts + 1] = cp .. C end
+		out = table.concat(parts, " ")
+	elseif g >= 100 then
 		out = g .. G
 	elseif g > 0 then
 		out = s > 0 and (g .. G .. " " .. s .. S) or (g .. G)
@@ -60,6 +67,13 @@ function ns.Money(c, plain)
 		out = cp .. C
 	end
 	return neg and ("-" .. out) or out
+end
+
+-- Two prices worth pointing out: more than 3% apart (and at least 3c).
+function ns.PricesDiffer(a, b)
+	if not (a and b) then return false end
+	local d = math.abs(a - b)
+	return d >= 3 and d > 0.03 * math.max(a, b)
 end
 
 function ns.Age(secs)
